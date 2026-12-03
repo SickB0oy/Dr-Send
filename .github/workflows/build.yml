@@ -1,0 +1,90 @@
+name: Compiler l'APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # pour publier les releases
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Le SDK Android est déjà installé sur les machines GitHub.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Numéro de version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            NAME="${GITHUB_REF_NAME#v}"
+          else
+            NAME="0.0.${GITHUB_RUN_NUMBER}-dev"
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "Version $NAME (code $GITHUB_RUN_NUMBER)"
+
+      - name: Clé de signature
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Pas de clé (secret KEYSTORE_BASE64) : APK de test uniquement, la mise à jour auto ne marchera pas."
+            echo "SIGNED=0" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compiler
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ARGS="-PversionCode=${{ steps.v.outputs.code }} -PversionName=${{ steps.v.outputs.name }}"
+          if [ "$SIGNED" = "1" ]; then
+            gradle assembleRelease $ARGS
+            cp app/build/outputs/apk/release/app-release.apk "GardeFou-${{ steps.v.outputs.name }}.apk"
+          else
+            gradle assembleDebug $ARGS
+            cp app/build/outputs/apk/debug/app-debug.apk "GardeFou-${{ steps.v.outputs.name }}-test.apk"
+          fi
+
+      - name: Mettre l'APK à disposition
+        uses: actions/upload-artifact@v4
+        with:
+          name: GardeFou-${{ steps.v.outputs.name }}
+          path: GardeFou-*.apk
+
+      - name: Publier la release (tags v… seulement)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$SIGNED" != "1" ]; then
+            echo "::error::Une release doit être signée : ajoute les secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD."
+            exit 1
+          fi
+          NAME="${{ steps.v.outputs.name }}"
+          APK="GardeFou-$NAME.apk"
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$APK"
+          NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | head -c 500)
+          bash tools/publier_mise_a_jour.sh "$APK" "${{ steps.v.outputs.code }}" "$NAME" "$URL" "${NOTES:-Version $NAME}"
+          gh release create "$GITHUB_REF_NAME" "$APK" version.json \
+            --title "Garde-Fou $NAME" --generate-notes

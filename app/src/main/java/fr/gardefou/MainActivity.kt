@@ -12,7 +12,9 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,12 +52,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -200,7 +204,8 @@ fun DrSendScreen(
     val partyUntil = prefs.partyUntil
     val partyActive = now < partyUntil
     val held = prefs.held()
-    val keywords = prefs.keywords
+    val custom = prefs.customKeywords
+    val enabledFilters = prefs.enabledFilters
 
     var showTimePicker by remember { mutableStateOf(false) }
     var showSobriety by remember { mutableStateOf(false) }
@@ -258,8 +263,22 @@ fun DrSendScreen(
             }
 
             item {
+                SectionTitle(
+                    "Filtres",
+                    count = 0,
+                    subtitle = "${enabledFilters.size}/${Filters.allIds.size} actifs · ${Filters.keywordCount + custom.size} expressions",
+                )
+            }
+            item {
+                FiltersCard(
+                    enabled = enabledFilters,
+                    locked = partyActive,
+                    onToggle = { id, on -> prefs.setFilterEnabled(id, on); onChanged() },
+                )
+            }
+            item {
                 KeywordsCard(
-                    keywords = keywords,
+                    keywords = custom,
                     locked = partyActive,
                     onAdd = { prefs.addKeyword(it); onChanged() },
                     onRemove = { prefs.removeKeyword(it); onChanged() },
@@ -462,8 +481,9 @@ private fun SetupStep(n: Int, label: String, done: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun SectionTitle(title: String, count: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+private fun SectionTitle(title: String, count: Int, subtitle: String? = null) {
+    Column(Modifier.padding(top = 8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         if (count > 0) {
             Spacer(Modifier.width(10.dp))
@@ -478,6 +498,101 @@ private fun SectionTitle(title: String, count: Int) {
                     .padding(horizontal = 10.dp, vertical = 2.dp),
             )
         }
+    }
+    if (subtitle != null) {
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FiltersCard(enabled: Set<String>, locked: Boolean, onToggle: (String, Boolean) -> Unit) {
+    var expanded by remember { mutableStateOf<String?>(null) }
+    SurfaceCard {
+        Text("Sujets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            if (locked) "🔒 Verrouillés pendant le mode soirée." else "Touche un sujet pour voir ses expressions.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Filters.topics.forEach { f ->
+            FilterRow(
+                emoji = f.emoji,
+                title = f.title,
+                description = "${f.description} · ${f.keywords.size} expressions",
+                checked = f.id in enabled,
+                locked = locked,
+                onToggle = { onToggle(f.id, it) },
+                onClick = { expanded = if (expanded == f.id) null else f.id },
+            )
+            AnimatedVisibility(visible = expanded == f.id) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(start = 44.dp, bottom = 12.dp),
+                ) {
+                    f.keywords.forEach { k ->
+                        Text(
+                            k,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Text("Comportements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Ce n'est pas ce que tu écris, c'est comment tu l'écris.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Filters.patterns.forEach { f ->
+            FilterRow(
+                emoji = f.emoji,
+                title = f.title,
+                description = f.description,
+                checked = f.id in enabled,
+                locked = locked,
+                onToggle = { onToggle(f.id, it) },
+                onClick = null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterRow(
+    emoji: String,
+    title: String,
+    description: String,
+    checked: Boolean,
+    locked: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onClick: (() -> Unit)?,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 8.dp),
+    ) {
+        Text(emoji, fontSize = 22.sp, modifier = Modifier.width(40.dp), textAlign = TextAlign.Center)
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onToggle, enabled = !locked)
     }
 }
 
@@ -552,7 +667,7 @@ private fun KeywordsCard(
     SurfaceCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Sujets interdits",
+                "Mes expressions perso",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
@@ -561,7 +676,8 @@ private fun KeywordsCard(
         }
         Text(
             if (locked) "Verrouillés pendant le mode soirée : pas de triche 😉"
-            else "Un message qui en contient un est mis de côté. Accents, majuscules et lettres répétées sont ignorés.",
+            else if (keywords.isEmpty()) "Ajoute tes propres mots : le prénom de ton ex, un surnom, un sujet sensible…"
+            else "En plus des filtres. Accents, majuscules et lettres répétées sont ignorés.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -620,6 +736,14 @@ private fun Footer(lastCheck: Long, onCheckUpdate: () -> Unit) {
             Spacer(Modifier.width(6.dp))
             Text("Rechercher une mise à jour")
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "by Pierre, Marie, Clément",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(6.dp))
         Text(
             "🔒 Tout reste sur ton téléphone. Aucun message ne quitte l'appareil.",
             style = MaterialTheme.typography.labelSmall,
@@ -706,7 +830,13 @@ private fun UpdateDialog(update: Updater.Update, onInstall: () -> Unit, onDismis
         onDismissRequest = onDismiss,
         icon = { AppIcon(48.dp) },
         title = { Text("Dr Send ${update.versionName} est dispo") },
-        text = { Text(update.notes.ifBlank { "Une nouvelle version est disponible." }) },
+        text = {
+            Column {
+                Text(update.notes.ifBlank { "Une nouvelle version est disponible." })
+                Spacer(Modifier.height(10.dp))
+                Text("by Pierre, Marie, Clément", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
         confirmButton = { Button(onClick = onInstall) { Text("Installer") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Plus tard") } },
     )

@@ -41,6 +41,10 @@ class DrSendKeyboardService : InputMethodService() {
     private var lockedUntil = 0L
     private var lastReason: String? = null
 
+    // Détection des envois : le champ passe d'un coup de « du texte » à « vide ».
+    private var lastLen = 0
+    private var clearingByUs = false
+
     // ---------- Palette (suit le mode clair / sombre du téléphone) ----------
 
     private data class Palette(
@@ -100,12 +104,30 @@ class DrSendKeyboardService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (!restarting) stats.reset()
+        lastLen = fieldLength()
         shift = false
         if (::keys.isInitialized) {
             applyTheme(keys.parent as View)
             buildKeys()
         }
         updateBanner()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (!guarded()) { lastLen = 0; return }
+        val len = fieldLength()
+        if (lastLen >= 2 && len == 0 && !clearingByUs) prefs.recordSend(currentPackage())
+        clearingByUs = false
+        lastLen = len
+    }
+
+    private fun fieldLength(): Int {
+        val ic = currentInputConnection ?: return 0
+        return (ic.getTextBeforeCursor(5000, 0)?.length ?: 0) + (ic.getTextAfterCursor(5000, 0)?.length ?: 0)
     }
 
     private fun applyTheme(root: View) = root.setBackgroundColor(palette.background)
@@ -129,8 +151,16 @@ class DrSendKeyboardService : InputMethodService() {
         if (text.isBlank()) return false
 
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val reason = MessageFilter.check(text, stats, prefs.keywords, hour) ?: return false
+        val reason = MessageFilter.check(
+            text = text,
+            stats = stats,
+            enabled = prefs.enabledFilters,
+            custom = prefs.customKeywords,
+            hour = hour,
+            recentSends = prefs.recentSendCount(currentPackage()),
+        ) ?: return false
 
+        clearingByUs = true
         ic.beginBatchEdit()
         ic.deleteSurroundingText(before.length, after.length)
         ic.endBatchEdit()

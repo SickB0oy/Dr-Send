@@ -1,5 +1,7 @@
 # 🩺 Dr Send
 
+*by Pierre, Marie, Clément*
+
 Un clavier qui t'empêche d'envoyer, quand tu as trop bu, des messages que tu n'assumeras pas le lendemain.
 
 ## Comment ça marche
@@ -80,9 +82,17 @@ Le message du tag sert de note de mise à jour dans l'appli.
 
 Ensuite, les nouvelles versions arrivent toutes seules.
 
+## Filtres
+
+**11 sujets** (près de 270 expressions), chacun activable séparément : 💔 Ex & nostalgie, ❤️ Déclarations, 🌙 Plans de dernière minute, 🔥 Messages osés, 🤬 Insultes & clashs, 🧨 Règlements de comptes, 🤫 Confessions & secrets, 💼 Boulot, 💸 Argent & paris, 🍺 Aveux d'ivresse, 👪 Famille.
+
+**6 comportements** : 📢 MAJUSCULES, ❗ ponctuation excessive (« ???!!! »), 🥺 lettres étirées (« bébééééé »), ✍️ frappe hésitante, 🌌 pavé nocturne (1 h–6 h), 🔁 messages en rafale (plus de 5 en 10 min dans la même appli).
+
+Tu peux aussi ajouter tes propres expressions (le prénom de ton ex, par exemple). La liste complète est dans `Filters.kt`.
+
 ## Icône
 
-Le docteur au sourcil levé est dessiné en vectoriel (`res/drawable/ic_launcher_*.xml`). La source modifiable est `tools/icon.svg`.
+Les deux yeux sceptiques sont dessinés en vectoriel (`res/drawable/ic_launcher_*.xml`). La source modifiable est `tools/icon.svg`.
 
 ## Fichiers
 

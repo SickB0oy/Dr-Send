@@ -4,39 +4,19 @@
       <stop offset="0" stop-color="#34E0C4"/>
       <stop offset="1" stop-color="#0E9F8E"/>
     </linearGradient>
-    <clipPath id="c"><circle cx="54" cy="54" r="54"/></clipPath>
   </defs>
-  <g clip-path="url(#c)">
   <rect width="108" height="108" fill="url(#bg)"/>
-  <!-- blouse -->
-  <path d="M26,108 C26,92 38,84 54,84 C70,84 82,92 82,108 Z" fill="#FFFFFF"/>
-  <path d="M54,84 L47,96 L54,92 L61,96 Z" fill="#DCE7EA"/>
-  <!-- cou -->
-  <path d="M47,78 L61,78 L60,87 Q54,90 48,87 Z" fill="#F2B98E"/>
-  <!-- cheveux -->
-  <path d="M28,56 C26,36 38,26 54,26 C70,26 82,36 80,56 L77,48 C70,42 38,42 31,48 Z" fill="#2B2F3A"/>
-  <!-- visage -->
-  <ellipse cx="54" cy="58" rx="24" ry="25" fill="#FFD3AE"/>
-  <!-- bandeau + miroir frontal -->
-  <path d="M31,46 Q54,38 77,46 L77,50 Q54,42 31,50 Z" fill="#2B2F3A"/>
-  <circle cx="54" cy="40" r="9.5" fill="#E8EEF2" stroke="#9AA8B4" stroke-width="2"/>
-  <circle cx="54" cy="40" r="2.6" fill="#2B2F3A"/>
-  <path d="M49,36 Q51,33.5 54,33.5" stroke="#FFFFFF" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-  <!-- sourcils : gauche plat, droit levé -->
-  <path d="M39.5,57.5 L50,58" stroke="#2B2F3A" stroke-width="2.8" stroke-linecap="round" fill="none"/>
-  <path d="M58,54 Q63.5,48.5 69,52" stroke="#2B2F3A" stroke-width="2.8" stroke-linecap="round" fill="none"/>
-  <!-- yeux : gauche plissé, droit grand ouvert -->
-  <circle cx="45" cy="62" r="2.7" fill="#2B2F3A"/>
-  <circle cx="45.9" cy="61.2" r="0.8" fill="#FFFFFF"/>
-  <path d="M41.5,60.3 L48.5,60.6" stroke="#FFD3AE" stroke-width="2.2" stroke-linecap="round"/>
-  <circle cx="63.5" cy="61.5" r="3.1" fill="#2B2F3A"/>
-  <circle cx="64.6" cy="60.4" r="0.9" fill="#FFFFFF"/>
-  <!-- nez -->
-  <path d="M55,64 Q52.5,68.5 55.5,69" stroke="#E0A27A" stroke-width="1.8" stroke-linecap="round" fill="none"/>
-  <!-- bouche en coin -->
-  <path d="M47,74.5 Q55,75.5 61.5,71.5" stroke="#2B2F3A" stroke-width="2.4" stroke-linecap="round" fill="none"/>
-  <!-- joues -->
-  <circle cx="41" cy="69" r="3" fill="#FF9E8A" opacity="0.45"/>
-  <circle cx="67.5" cy="68.5" r="3" fill="#FF9E8A" opacity="0.45"/>
-  </g>
+  <!-- sourcil gauche bas et plat, sourcil droit levé -->
+  <path d="M28.5,44 L50,46.5" stroke="#0F2E2B" stroke-width="4.2" stroke-linecap="round" fill="none"/>
+  <path d="M58,38 Q68.5,29.5 80,36.5" stroke="#0F2E2B" stroke-width="4.2" stroke-linecap="round" fill="none"/>
+  <!-- oeil gauche -->
+  <ellipse cx="39.5" cy="60" rx="11" ry="12" fill="#FFFFFF" stroke="#0F2E2B" stroke-width="2.2"/>
+  <circle cx="44.2" cy="62" r="5.6" fill="#0F2E2B"/>
+  <circle cx="46" cy="60.2" r="1.6" fill="#FFFFFF"/>
+  <!-- paupière lourde -->
+  <path d="M28.54,58 A11,12 0 0,1 50.46,58 Z" fill="#0B7F72" stroke="#0F2E2B" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- oeil droit grand ouvert -->
+  <ellipse cx="68.5" cy="58" rx="11.5" ry="13.5" fill="#FFFFFF" stroke="#0F2E2B" stroke-width="2.2"/>
+  <circle cx="73.5" cy="60" r="5.8" fill="#0F2E2B"/>
+  <circle cx="75.4" cy="58.1" r="1.7" fill="#FFFFFF"/>
 </svg>

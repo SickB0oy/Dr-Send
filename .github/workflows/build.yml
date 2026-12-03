@@ -72,6 +72,17 @@ jobs:
           name: DrSend-${{ steps.v.outputs.name }}
           path: DrSend-*.apk
 
+      - name: Publier l'APK de test (lien direct, à chaque push sur main)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp GardeFou-*.apk DrSend-test.apk 2>/dev/null || cp DrSend-*.apk DrSend-test.apk
+          gh release delete test --yes --cleanup-tag 2>/dev/null || true
+          gh release create test DrSend-test.apk --prerelease --target "$GITHUB_SHA" \
+            --title "APK de test (${{ steps.v.outputs.name }})" \
+            --notes "Dernière version compilée depuis main. Lien direct : https://github.com/$GITHUB_REPOSITORY/releases/download/test/DrSend-test.apk"
+
       - name: Publier la release (tags v… seulement)
         if: startsWith(github.ref, 'refs/tags/v')
         env:

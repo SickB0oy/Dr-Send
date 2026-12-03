@@ -58,6 +58,18 @@ class Prefs(context: Context) {
         disabledFilters = if (on) disabledFilters - id else disabledFilters + id
     }
 
+    /** Mots que tu tapes souvent (suggestions). Jamais appris pendant le mode soirée. */
+    fun learnedWords(): String = sp.getString("learned_words", "{}") ?: "{}"
+    fun saveLearnedWords(json: String) = sp.edit().putString("learned_words", json).apply()
+
+    fun recentEmojis(): List<String> =
+        (sp.getString("recent_emojis", "") ?: "").split("|").filter { it.isNotEmpty() }
+
+    fun addRecentEmoji(e: String) {
+        val list = (listOf(e) + recentEmojis().filter { it != e }).take(16)
+        sp.edit().putString("recent_emojis", list.joinToString("|")).apply()
+    }
+
     /** Heures d'envoi récentes par appli, pour le filtre « messages en rafale ». */
     fun recordSend(app: String) {
         val now = System.currentTimeMillis()

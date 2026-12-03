@@ -1,116 +1,448 @@
 package fr.gardefou
 
 import android.annotation.SuppressLint
-import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
+import android.text.InputType
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import fr.gardefou.KeyboardView.Key
+import fr.gardefou.KeyboardView.Shift
+import fr.gardefou.KeyboardView.Type
+import org.json.JSONObject
+import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
 /**
- * Clavier AZERTY Dr Send. En mode soirée, dans une messagerie, il analyse le texte
- * à chaque touche. Si le message est à risque, il le retire du champ
- * (il n'y a donc plus rien à envoyer) et le garde pour le lendemain.
+ * Clavier Dr Send, disposition et gestes inspirés de Gboard (AZERTY français).
+ * En mode soirée, dans une messagerie, il analyse le texte à chaque touche et
+ * met de côté les messages à risque.
  */
-class DrSendKeyboardService : InputMethodService() {
+class DrSendKeyboardService : InputMethodService(), KeyboardView.Listener {
+
+    private enum class Mode { LETTERS, SYMBOLS, SYMBOLS2, EMOJI }
 
     private lateinit var prefs: Prefs
-    private lateinit var banner: TextView
-    private lateinit var keys: LinearLayout
     private val stats = TypingStats()
     private val handler = Handler(Looper.getMainLooper())
 
-    private var shift = false
-    private var symbols = false
+    private lateinit var kbView: KeyboardView
+    private lateinit var overlay: PopupOverlay
+    private lateinit var stripStatus: TextView
+    private lateinit var stripSuggestions: LinearLayout
+    private val suggestionViews = mutableListOf<TextView>()
+    private lateinit var container: FrameLayout
+    private var emojiPanel: View? = null
+
+    private var colors = Palettes.fallback(false)
+    private var mode = Mode.LETTERS
+    private var shift = Shift.OFF
+    private var autoShifted = false
+    private var lastShiftTap = 0L
+    private var lastSpaceAt = 0L
+
     private var lockedUntil = 0L
     private var lastReason: String? = null
-
-    // Détection des envois : le champ passe d'un coup de « du texte » à « vide ».
     private var lastLen = 0
     private var clearingByUs = false
 
-    // ---------- Palette (suit le mode clair / sombre du téléphone) ----------
-
-    private data class Palette(
-        val background: Int, val key: Int, val special: Int, val text: Int,
-        val muted: Int, val ripple: Int, val accent: Int, val onAccent: Int,
-    )
-
-    private val palette: Palette
-        get() {
-            val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-            return if (dark) Palette(
-                background = 0xFF0E1322.toInt(), key = 0xFF262E42.toInt(), special = 0xFF1A2133.toInt(),
-                text = 0xFFF1F5F9.toInt(), muted = 0xFF8B97AD.toInt(), ripple = 0x40FFFFFF,
-                accent = 0xFF2DD4BF.toInt(), onAccent = 0xFF042F2E.toInt(),
-            ) else Palette(
-                background = 0xFFE7ECF2.toInt(), key = 0xFFFFFFFF.toInt(), special = 0xFFCDD6E1.toInt(),
-                text = 0xFF0F172A.toInt(), muted = 0xFF64748B.toInt(), ripple = 0x30000000,
-                accent = 0xFF0E9F8E.toInt(), onAccent = 0xFFFFFFFF.toInt(),
-            )
-        }
+    private var learned: MutableMap<String, Int>? = null
 
     private val tick = object : Runnable {
         override fun run() {
-            updateBanner()
-            if (isLocked()) handler.postDelayed(this, 1000)
+            val locked = isLocked()
+            if (::kbView.isInitialized) kbView.locked = locked
+            refreshStrip()
+            if (locked) handler.postDelayed(this, 1000)
         }
     }
+    private val saveLearned = Runnable { learned?.let { prefs.saveLearnedWords(JSONObject(it as Map<*, *>).toString()) } }
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
     }
 
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    // =====================================================================
+    //  Vues
+    // =====================================================================
+
     override fun onCreateInputView(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(6), dp(4), dp(10))
+        colors = Palettes.forContext(this)
+        overlay = PopupOverlay(this)
+        kbView = KeyboardView(this, this, overlay)
+        kbView.colors = colors
+
+        val strip = FrameLayout(this)
+        stripSuggestions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        banner = TextView(this).apply {
-            textSize = 12.5f
+        suggestionViews.clear()
+        repeat(3) { i ->
+            if (i > 0) stripSuggestions.addView(View(this).apply { alpha = 0.25f }, LinearLayout.LayoutParams(dp(1), dp(20)))
+            val tv = TextView(this).apply {
+                gravity = Gravity.CENTER
+                textSize = 16f
+                maxLines = 1
+                setPadding(dp(4), 0, dp(4), 0)
+            }
+            suggestionViews += tv
+            stripSuggestions.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
+        stripStatus = TextView(this).apply {
             gravity = Gravity.CENTER
+            textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(dp(14), dp(7), dp(14), dp(7))
+            setPadding(dp(14), dp(5), dp(14), dp(5))
         }
-        root.addView(banner, LinearLayout.LayoutParams(MATCH, WRAP).apply {
-            setMargins(dp(4), 0, dp(4), dp(4))
-        })
-        keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(keys)
-        applyTheme(root)
-        buildKeys()
-        updateBanner()
+        strip.addView(stripSuggestions, FrameLayout.LayoutParams(MATCH, MATCH))
+        strip.addView(stripStatus, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+
+        container = FrameLayout(this)
+        container.addView(kbView, FrameLayout.LayoutParams(MATCH, WRAP))
+
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(strip, LinearLayout.LayoutParams(MATCH, dp(44)))
+        column.addView(container, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        val root = FrameLayout(this)
+        root.addView(column, FrameLayout.LayoutParams(MATCH, WRAP))
+        root.addView(overlay, FrameLayout.LayoutParams(MATCH, MATCH))
+        applyColors(root)
+        setMode(mode)
         return root
+    }
+
+    private fun applyColors(root: View? = null) {
+        colors = Palettes.forContext(this)
+        if (!::kbView.isInitialized) return
+        kbView.colors = colors
+        (root ?: kbView.rootView)?.setBackgroundColor(colors.background)
+        emojiPanel = null
+        suggestionViews.forEach { it.setTextColor(colors.text) }
+        (stripSuggestions.parent as? View)?.setBackgroundColor(colors.background)
+        for (i in 0 until stripSuggestions.childCount) {
+            val v = stripSuggestions.getChildAt(i)
+            if (v !is TextView) v.setBackgroundColor(colors.hint)
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (!restarting) stats.reset()
         lastLen = fieldLength()
-        shift = false
-        if (::keys.isInitialized) {
-            applyTheme(keys.parent as View)
-            buildKeys()
+        if (!::kbView.isInitialized) return
+        applyColors()
+        val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
+        mode = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) Mode.SYMBOLS else Mode.LETTERS
+        shift = Shift.OFF
+        autoShifted = false
+        setMode(mode)
+        updateAutoShift()
+        kbView.locked = isLocked()
+        refreshStrip()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        handler.removeCallbacks(saveLearned)
+        saveLearned.run()
+    }
+
+    // =====================================================================
+    //  Dispositions (AZERTY français, comme Gboard)
+    // =====================================================================
+
+    private val accents = mapOf(
+        "e" to listOf("é", "è", "ê", "ë"),
+        "a" to listOf("à", "â", "æ", "ä"),
+        "c" to listOf("ç"),
+        "i" to listOf("î", "ï", "ì"),
+        "o" to listOf("ô", "œ", "ö", "ò"),
+        "u" to listOf("ù", "û", "ü"),
+        "y" to listOf("ÿ"),
+        "n" to listOf("ñ"),
+        "'" to listOf("’", "\"", "«", "»"),
+        "," to listOf(";", ":"),
+        "." to listOf("!", "?", "…", "-", "@", "&", "#", "/", "%"),
+        "-" to listOf("–", "—", "_", "·"),
+        "€" to listOf("$", "£", "¥", "¢"),
+        "!" to listOf("¡"),
+        "?" to listOf("¿"),
+        "\"" to listOf("«", "»", "“", "”"),
+        "0" to listOf("°", "ⁿ", "∅"),
+        "1" to listOf("¹", "½", "⅓", "¼"),
+        "2" to listOf("²", "⅔"),
+        "3" to listOf("³", "¾"),
+        "*" to listOf("†", "★"),
+        "+" to listOf("±"),
+        "=" to listOf("≠", "≈"),
+        "%" to listOf("‰"),
+    )
+
+    private fun ch(label: String, hint: String? = null) =
+        Key(Type.CHAR, label, hint = hint, alternates = listOfNotNull(hint) + (accents[label] ?: emptyList()))
+
+    private fun enterLabel(): String {
+        val opts = currentInputEditorInfo?.imeOptions ?: 0
+        if ((opts and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return "↵"
+        return when (opts and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_SEND -> "➤"
+            EditorInfo.IME_ACTION_SEARCH -> "⌕"
+            EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT -> "→"
+            EditorInfo.IME_ACTION_DONE -> "✓"
+            else -> "↵"
         }
-        updateBanner()
+    }
+
+    private fun bottomRow(first: Key) = listOf(
+        first,
+        ch(","),
+        Key(Type.EMOJI, "☺︎"),
+        Key(Type.SPACE, "Français", 4f),
+        ch("."),
+        Key(Type.ENTER, enterLabel(), 1.5f),
+    )
+
+    private fun letters() = listOf(
+        "azertyuiop".mapIndexed { i, c -> ch(c.toString(), "1234567890"[i].toString()) },
+        "qsdfghjklm".map { ch(it.toString()) },
+        listOf(Key(Type.SHIFT, "⇧", 1.5f)) + "wxcvbn".map { ch(it.toString()) } +
+            listOf(ch("'"), Key(Type.DELETE, "⌫", 1.5f)),
+        bottomRow(Key(Type.TO_SYMBOLS, "?123", 1.5f)),
+    )
+
+    private fun symbols() = listOf(
+        "1234567890".map { ch(it.toString()) },
+        listOf("@", "#", "€", "_", "&", "-", "+", "(", ")", "/").map { ch(it) },
+        listOf(Key(Type.TO_SYMBOLS2, "=\\<", 1.5f)) +
+            listOf("*", "\"", "'", ":", ";", "!", "?").map { ch(it) } +
+            listOf(Key(Type.DELETE, "⌫", 1.5f)),
+        bottomRow(Key(Type.TO_LETTERS, "ABC", 1.5f)),
+    )
+
+    private fun symbols2() = listOf(
+        listOf("~", "`", "|", "•", "√", "π", "÷", "×", "¶", "∆").map { ch(it) },
+        listOf("£", "¥", "$", "¢", "^", "°", "=", "{", "}", "\\").map { ch(it) },
+        listOf(Key(Type.TO_SYMBOLS, "?123", 1.5f)) +
+            listOf("%", "©", "®", "™", "✓", "[", "]").map { ch(it) } +
+            listOf(Key(Type.DELETE, "⌫", 1.5f)),
+        bottomRow(Key(Type.TO_LETTERS, "ABC", 1.5f)),
+    )
+
+    private fun setMode(m: Mode) {
+        mode = m
+        if (!::kbView.isInitialized) return
+        if (m == Mode.EMOJI) {
+            val panel = emojiPanel ?: buildEmojiPanel().also { emojiPanel = it }
+            container.removeAllViews()
+            container.addView(panel, FrameLayout.LayoutParams(MATCH, kbView.keyboardHeight))
+            return
+        }
+        if (kbView.parent == null) {
+            container.removeAllViews()
+            container.addView(kbView, FrameLayout.LayoutParams(MATCH, WRAP))
+        }
+        kbView.rows = when (m) {
+            Mode.LETTERS -> letters()
+            Mode.SYMBOLS -> symbols()
+            else -> symbols2()
+        }
+        kbView.shift = shift
+    }
+
+    // =====================================================================
+    //  Panneau emojis
+    // =====================================================================
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildEmojiPanel(): View {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colors.background)
+        }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val recents = prefs.recentEmojis()
+        val list = (recents + Emojis.all).distinct()
+        list.chunked(8).forEach { chunk ->
+            val row = LinearLayout(this)
+            chunk.forEach { e ->
+                row.addView(TextView(this).apply {
+                    text = e
+                    textSize = 26f
+                    gravity = Gravity.CENTER
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        typeText(e)
+                        prefs.addRecentEmoji(e)
+                    }
+                }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            }
+            repeat(8 - chunk.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f)) }
+            grid.addView(row)
+        }
+        val scroll = ScrollView(this).apply { addView(grid) }
+        panel.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(3), dp(4), dp(3), dp(6))
+        }
+        fun barKey(label: String, weight: Float, bg: Int, fg: Int) = TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            textSize = if (label.length > 2) 15f else 21f
+            setTextColor(fg)
+            background = GradientDrawable().apply { cornerRadius = dp(7).toFloat(); setColor(bg) }
+        }.also { bar.addView(it, LinearLayout.LayoutParams(0, dp(46), weight).apply { setMargins(dp(3), 0, dp(3), 0) }) }
+
+        barKey("ABC", 1.5f, colors.function, colors.text).setOnClickListener { setMode(Mode.LETTERS) }
+        barKey(" ", 5.5f, colors.key, colors.hint).setOnClickListener { typeText(" ") }
+        val del = barKey("⌫", 1.5f, colors.function, colors.text)
+        val repeat = object : Runnable {
+            override fun run() { onDeleteKey(); handler.postDelayed(this, 50) }
+        }
+        del.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onDeleteKey()
+                    handler.postDelayed(repeat, 400)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(repeat)
+            }
+            true
+        }
+        panel.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        return panel
+    }
+
+    // =====================================================================
+    //  Touches
+    // =====================================================================
+
+    override fun onKey(key: Key) {
+        if (isLocked()) return
+        when (key.type) {
+            Type.CHAR -> typeText(if (shift != Shift.OFF) key.label.uppercase() else key.label)
+            Type.SHIFT -> {
+                val now = System.currentTimeMillis()
+                shift = when {
+                    shift == Shift.OFF -> Shift.ONCE
+                    shift == Shift.ONCE && now - lastShiftTap < 350 -> Shift.LOCKED
+                    else -> Shift.OFF
+                }
+                autoShifted = false
+                lastShiftTap = now
+                kbView.shift = shift
+            }
+            Type.ENTER -> onEnter()
+            Type.SPACE -> onSpace()
+            Type.TO_SYMBOLS -> setMode(Mode.SYMBOLS)
+            Type.TO_SYMBOLS2 -> setMode(Mode.SYMBOLS2)
+            Type.TO_LETTERS -> setMode(Mode.LETTERS)
+            Type.EMOJI -> setMode(Mode.EMOJI)
+            Type.DELETE -> Unit
+        }
+    }
+
+    override fun onText(text: String) {
+        if (isLocked()) return
+        typeText(text)
+    }
+
+    private fun typeText(s: String) {
+        if (isLocked()) return
+        val ic = currentInputConnection ?: return
+        ic.commitText(s, 1)
+        stats.keys++
+        if (shift == Shift.ONCE) {
+            shift = Shift.OFF
+            autoShifted = false
+            if (::kbView.isInitialized) kbView.shift = shift
+        }
+        if (!checkAndMaybeBlock()) refreshStrip()
+    }
+
+    private fun onSpace() {
+        val ic = currentInputConnection ?: return
+        learn(currentWord())
+        val now = System.currentTimeMillis()
+        val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
+        // Double espace = point, comme sur Gboard.
+        if (now - lastSpaceAt < 1500 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
+            ic.deleteSurroundingText(1, 0)
+            typeText(". ")
+        } else {
+            typeText(" ")
+        }
+        lastSpaceAt = now
+        if (mode == Mode.SYMBOLS || mode == Mode.SYMBOLS2) setMode(Mode.LETTERS)
+    }
+
+    override fun onDeleteKey() {
+        if (isLocked()) return
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) ic.commitText("", 1) else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        stats.backspaces++
+    }
+
+    override fun onCursorMove(steps: Int) {
+        val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+        repeat(kotlin.math.abs(steps)) { sendDownUpKeyEvents(code) }
+    }
+
+    override fun onSpaceLongPress() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+    }
+
+    private fun onEnter() {
+        if (checkAndMaybeBlock()) return
+        val ic = currentInputConnection ?: return
+        learn(currentWord())
+        val opts = currentInputEditorInfo?.imeOptions ?: 0
+        val action = opts and EditorInfo.IME_MASK_ACTION
+        val noAction = (opts and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        if (!noAction && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic.performEditorAction(action)
+        } else {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        }
+    }
+
+    /** Majuscule automatique en début de phrase. */
+    private fun updateAutoShift() {
+        if (!::kbView.isInitialized || shift == Shift.LOCKED) return
+        val info = currentInputEditorInfo ?: return
+        if ((info.inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return
+        val caps = currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0
+        if (caps != 0) {
+            if (shift == Shift.OFF) { shift = Shift.ONCE; autoShifted = true }
+        } else if (autoShifted && shift == Shift.ONCE) {
+            shift = Shift.OFF
+            autoShifted = false
+        }
+        kbView.shift = shift
     }
 
     override fun onUpdateSelection(
@@ -118,7 +450,10 @@ class DrSendKeyboardService : InputMethodService() {
         candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        updateAutoShift()
+        refreshStrip()
         if (!guarded()) { lastLen = 0; return }
+        // Détection des envois : le champ passe d'un coup de « du texte » à « vide ».
         val len = fieldLength()
         if (lastLen >= 2 && len == 0 && !clearingByUs) prefs.recordSend(currentPackage())
         clearingByUs = false
@@ -130,14 +465,117 @@ class DrSendKeyboardService : InputMethodService() {
         return (ic.getTextBeforeCursor(5000, 0)?.length ?: 0) + (ic.getTextAfterCursor(5000, 0)?.length ?: 0)
     }
 
-    private fun applyTheme(root: View) = root.setBackgroundColor(palette.background)
+    // =====================================================================
+    //  Barre de suggestions / statut
+    // =====================================================================
 
-    // ---------- Logique de garde ----------
+    private val wordRegex = Regex("[\\p{L}-]+$")
+
+    private fun currentWord(): String {
+        val before = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString() ?: return ""
+        return wordRegex.find(before)?.value ?: ""
+    }
+
+    private fun isPasswordField(): Boolean {
+        val t = currentInputEditorInfo?.inputType ?: return false
+        val v = t and InputType.TYPE_MASK_VARIATION
+        return v == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+    }
+
+    private fun refreshStrip() {
+        if (!::stripStatus.isInitialized) return
+        val fmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
+        val word = if (isPasswordField() || mode == Mode.EMOJI) "" else currentWord()
+
+        val status: Triple<String, Int, Int>? = when {
+            isLocked() -> {
+                val s = (lockedUntil - System.currentTimeMillis()) / 1000 + 1
+                Triple("🛑 Mis de côté jusqu'à demain · pause ${s}s 💧", 0xFFE11D48.toInt(), Color.WHITE)
+            }
+            word.isNotEmpty() -> null
+            guarded() -> Triple("🩺 Dr Send veille jusqu'à ${fmt.format(prefs.partyUntil)}", 0xFFF59E0B.toInt(), 0xFF451A03.toInt())
+            prefs.partyActive -> Triple("🩺 Mode soirée · appli non surveillée", colors.function, colors.text)
+            else -> null
+        }
+        if (status != null) {
+            stripSuggestions.visibility = View.INVISIBLE
+            stripStatus.visibility = View.VISIBLE
+            stripStatus.text = status.first
+            stripStatus.setTextColor(status.third)
+            stripStatus.background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(status.second) }
+            return
+        }
+        stripStatus.visibility = View.GONE
+        stripSuggestions.visibility = View.VISIBLE
+        val sugg = if (word.isEmpty()) emptyList() else suggestionsFor(word)
+        val shown = listOf(if (word.isNotEmpty()) "« $word »" else "", sugg.getOrNull(0) ?: "", sugg.getOrNull(1) ?: "")
+        // Comme Gboard : la meilleure suggestion au milieu.
+        val order = listOf(shown[0], shown[1], shown[2])
+        suggestionViews.forEachIndexed { i, tv ->
+            tv.text = order[i]
+            tv.typeface = if (i == 1) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tv.setTextColor(colors.text)
+            val value = when (i) { 0 -> word; else -> order[i] }
+            tv.setOnClickListener(if (value.isEmpty()) null else View.OnClickListener { pickSuggestion(word, value) })
+        }
+    }
+
+    private fun strip(s: String): String =
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+
+    private fun learnedWords(): MutableMap<String, Int> =
+        learned ?: prefs.learnedWords().let { json ->
+            val o = JSONObject(json)
+            o.keys().asSequence().associateWith { o.optInt(it) }.toMutableMap()
+        }.also { learned = it }
+
+    private fun suggestionsFor(word: String): List<String> {
+        val key = strip(word)
+        if (key.isEmpty()) return emptyList()
+        val base = FrenchWords.list
+        val learnedMap = learnedWords()
+        val scores = HashMap<String, Double>()
+        base.forEachIndexed { i, w ->
+            if (strip(w).startsWith(key) && w.lowercase() != word.lowercase()) {
+                scores[w] = 1.0 - i.toDouble() / base.size
+            }
+        }
+        for ((w, n) in learnedMap) {
+            if (strip(w).startsWith(key) && w != word.lowercase()) scores[w] = (scores[w] ?: 0.0) + n * 0.6
+        }
+        val capitalize = word.first().isUpperCase()
+        return scores.entries.sortedByDescending { it.value }.take(2).map {
+            if (capitalize) it.key.replaceFirstChar { c -> c.uppercase() } else it.key
+        }
+    }
+
+    private fun pickSuggestion(word: String, value: String) {
+        if (isLocked()) return
+        val ic = currentInputConnection ?: return
+        ic.deleteSurroundingText(word.length, 0)
+        learn(value)
+        typeText("$value ")
+    }
+
+    private fun learn(word: String) {
+        if (word.length < 2 || isPasswordField() || prefs.partyActive) return
+        val map = learnedWords()
+        val w = word.lowercase()
+        map[w] = (map[w] ?: 0) + 1
+        if (map.size > 3000) map.entries.minByOrNull { it.value }?.let { map.remove(it.key) }
+        handler.removeCallbacks(saveLearned)
+        handler.postDelayed(saveLearned, 3000)
+    }
+
+    // =====================================================================
+    //  Garde Dr Send
+    // =====================================================================
 
     private fun currentPackage(): String = currentInputEditorInfo?.packageName ?: ""
 
-    private fun guarded(): Boolean =
-        prefs.partyActive && currentPackage() in Prefs.WATCHED_APPS
+    private fun guarded(): Boolean = prefs.partyActive && currentPackage() in Prefs.WATCHED_APPS
 
     private fun isLocked() = System.currentTimeMillis() < lockedUntil
 
@@ -171,192 +609,21 @@ class DrSendKeyboardService : InputMethodService() {
         stats.reset()
         lastReason = reason
         lockedUntil = System.currentTimeMillis() + LOCK_MS
-        keys.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        if (::kbView.isInitialized) kbView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         handler.removeCallbacks(tick)
         handler.post(tick)
         return true
     }
 
-    // ---------- Touches ----------
-
-    private fun onText(s: String) {
-        if (isLocked()) return
-        val ic = currentInputConnection ?: return
-        ic.commitText(if (shift) s.uppercase() else s, 1)
-        stats.keys++
-        if (shift) { shift = false; buildKeys() }
-        checkAndMaybeBlock()
-    }
-
-    private fun onDelete() {
-        if (isLocked()) return
-        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-        stats.backspaces++
-    }
-
-    private fun onEnter() {
-        if (isLocked()) return
-        if (checkAndMaybeBlock()) return
-        val ic = currentInputConnection ?: return
-        val opts = currentInputEditorInfo?.imeOptions ?: 0
-        val action = opts and EditorInfo.IME_MASK_ACTION
-        val noAction = (opts and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
-        if (!noAction && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
-            ic.performEditorAction(action)
-        } else {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
-        }
-    }
-
-    // ---------- Affichage ----------
-
-    private fun updateBanner() {
-        if (!::banner.isInitialized) return
-        val p = palette
-        val fmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
-        val (text, bg, fg) = when {
-            isLocked() -> {
-                val s = (lockedUntil - System.currentTimeMillis()) / 1000 + 1
-                Triple(
-                    "🛑 Message mis de côté jusqu'à demain\n${lastReason ?: ""}\nPause ${s}s — va boire un verre d'eau 💧",
-                    0xFFE11D48.toInt(), Color.WHITE,
-                )
-            }
-            guarded() -> Triple("🩺 Dr Send veille jusqu'à ${fmt.format(prefs.partyUntil)}", 0xFFF59E0B.toInt(), 0xFF451A03.toInt())
-            prefs.partyActive -> Triple("🩺 Mode soirée · cette appli n'est pas surveillée", p.special, p.muted)
-            else -> Triple("🩺 Dr Send", Color.TRANSPARENT, p.muted)
-        }
-        banner.text = text
-        banner.setTextColor(fg)
-        banner.background = rounded(bg, 14)
-    }
-
-    private fun buildKeys() {
-        keys.removeAllViews()
-        row(listOf("é", "è", "ê", "à", "â", "ç", "ù", "û", "ô", "î").map { Key(it, small = true) }, height = 38)
-
-        if (!symbols) {
-            row("azertyuiop".map { Key(it.toString()) })
-            row("qsdfghjklm".map { Key(it.toString()) })
-            row(
-                listOf(Key(if (shift) "⬆" else "⇧", 1.5f, style = if (shift) Style.ACCENT else Style.SPECIAL) {
-                    shift = !shift; buildKeys()
-                }) +
-                    "wxcvbn".map { Key(it.toString()) } +
-                    listOf(Key("'"), Key(DELETE, 1.5f, style = Style.SPECIAL))
-            )
-        } else {
-            row("1234567890".map { Key(it.toString()) })
-            row(listOf("@", "#", "€", "&", "_", "-", "(", ")", "/", ":").map { Key(it) })
-            row(
-                listOf("!", "?", "\"", ";", "*", "+", "=", "%").map { Key(it) } +
-                    listOf(Key(DELETE, 1.5f, style = Style.SPECIAL))
-            )
-        }
-
-        row(
-            listOf(
-                Key(if (symbols) "ABC" else "?123", 1.4f, style = Style.SPECIAL, small = true) {
-                    symbols = !symbols; buildKeys()
-                },
-                Key("🌐", 1f, style = Style.SPECIAL) { switchToNextInputMethod(false) },
-                Key(","),
-                Key("Dr Send", 4.4f, small = true, muted = true) { onText(" ") },
-                Key("."),
-                Key("↵", 1.5f, style = Style.ACCENT) { onEnter() },
-            )
-        )
-    }
-
-    private enum class Style { NORMAL, SPECIAL, ACCENT }
-
-    private data class Key(
-        val label: String,
-        val weight: Float = 1f,
-        val style: Style = Style.NORMAL,
-        val small: Boolean = false,
-        val muted: Boolean = false,
-        val action: (() -> Unit)? = null,
-    )
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun row(list: List<Key>, height: Int = 48) {
-        val p = palette
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (k in list) {
-            val label = if (shift && k.action == null && k.label.length == 1) k.label.uppercase() else k.label
-            val (bg, fg) = when (k.style) {
-                Style.NORMAL -> p.key to (if (k.muted) p.muted else p.text)
-                Style.SPECIAL -> p.special to p.text
-                Style.ACCENT -> p.accent to p.onAccent
-            }
-            val v = TextView(this).apply {
-                text = label
-                gravity = Gravity.CENTER
-                setTextColor(fg)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (k.small || label.length > 2) 14f else 21f)
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                background = RippleDrawable(ColorStateList.valueOf(p.ripple), rounded(bg, 9), null)
-                elevation = dp(1).toFloat()
-                isSoundEffectsEnabled = true
-            }
-            if (k.label == DELETE) {
-                attachRepeatingDelete(v)
-            } else {
-                v.setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    k.action?.invoke() ?: onText(k.label)
-                }
-            }
-            r.addView(v, LinearLayout.LayoutParams(0, dp(height), k.weight).apply {
-                setMargins(dp(3), dp(4), dp(3), dp(4))
-            })
-        }
-        keys.addView(r, LinearLayout.LayoutParams(MATCH, WRAP))
-    }
-
-    /** Effacer en continu tant qu'on garde le doigt sur ⌫. */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachRepeatingDelete(v: View) {
-        val repeat = object : Runnable {
-            override fun run() {
-                onDelete()
-                handler.postDelayed(this, 55)
-            }
-        }
-        v.setOnTouchListener { view, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    view.isPressed = true
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    onDelete()
-                    handler.postDelayed(repeat, 420)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.isPressed = false
-                    handler.removeCallbacks(repeat)
-                }
-            }
-            true
-        }
-    }
-
-    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
-        cornerRadius = dp(radiusDp).toFloat()
-        setColor(color)
-    }
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
     override fun onDestroy() {
+        saveLearned.run()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
     companion object {
-        private const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
-        private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         private const val LOCK_MS = 60_000L
-        private const val DELETE = "⌫"
     }
 }

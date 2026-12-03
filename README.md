@@ -1,7 +1,5 @@
 # 🩺 Dr Send
 
-*by Pierre, Marie, Clément*
-
 Un clavier qui t'empêche d'envoyer, quand tu as trop bu, des messages que tu n'assumeras pas le lendemain.
 
 ## Comment ça marche
@@ -86,13 +84,18 @@ Ensuite, les nouvelles versions arrivent toutes seules.
 
 **11 sujets** (près de 270 expressions), chacun activable séparément : 💔 Ex & nostalgie, ❤️ Déclarations, 🌙 Plans de dernière minute, 🔥 Messages osés, 🤬 Insultes & clashs, 🧨 Règlements de comptes, 🤫 Confessions & secrets, 💼 Boulot, 💸 Argent & paris, 🍺 Aveux d'ivresse, 👪 Famille.
 
-**6 comportements** : 📢 MAJUSCULES, ❗ ponctuation excessive (« ???!!! »), 🥺 lettres étirées (« bébééééé »), ✍️ frappe hésitante, 🌌 pavé nocturne (1 h–6 h), 🔁 messages en rafale (plus de 5 en 10 min dans la même appli).
+**7 comportements** : 📸 photos intimes (IA, voir plus bas), 📢 MAJUSCULES, ❗ ponctuation excessive (« ???!!! »), 🥺 lettres étirées (« bébééééé »), ✍️ frappe hésitante, 🌌 pavé nocturne (1 h–6 h), 🔁 messages en rafale (plus de 5 en 10 min dans la même appli).
+
+**📸 Photos intimes (IA embarquée).** Pendant le mode soirée, quand une messagerie surveillée est à l'écran (ou la galerie ou l'appareil photo ouverts depuis elle), Dr Send fait une capture d'écran toutes les 1,5 s environ si l'écran a changé. Il la fait analyser par une IA qui tourne sur le téléphone. S'il repère de la nudité (score ≥ 75 %), il fait « Retour » : l'aperçu d'envoi se ferme. Les captures ne sont jamais enregistrées ni envoyées.
+- Modèle : [Yahoo open_nsfw](https://github.com/yahoo/open_nsfw), version TensorFlow Lite de [open_nsfw_android](https://github.com/devzwy/open_nsfw_android). Il pèse environ 23 Mo. Voir `assets/nsfw-model-LICENSE.txt`.
+- Il faut Android 11 ou plus, et activer le service d'accessibilité « Dr Send · Filtre photos ». Sur Android 13 et plus, comme l'appli n'est pas installée depuis le Play Store : Infos de l'appli › ⋮ › « Autoriser les paramètres restreints ».
+- Le filtre agit aussi sur une photo intime **reçue** affichée en grand. L'IA n'est pas parfaite : elle peut se tromper dans les deux sens.
 
 Tu peux aussi ajouter tes propres expressions (le prénom de ton ex, par exemple). La liste complète est dans `Filters.kt`.
 
 ## Icône
 
-Les deux yeux sceptiques sont dessinés en vectoriel (`res/drawable/ic_launcher_*.xml`). La source modifiable est `tools/icon.svg`.
+Les deux yeux sceptiques (noir sur blanc) sont dessinés en vectoriel (`res/drawable/ic_launcher_*.xml`). La source modifiable est `tools/icon.svg`.
 
 ## Fichiers
 

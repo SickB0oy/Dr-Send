@@ -28,6 +28,11 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    }
+
+    androidResources {
+        noCompress += "tflite"
     }
 
     buildFeatures {
@@ -79,4 +84,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.annotation:annotation:1.9.1")
+    // IA embarquée pour le filtre photos
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
 }

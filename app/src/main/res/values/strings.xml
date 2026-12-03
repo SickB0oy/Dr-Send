@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Dr Send</string>
     <string name="keyboard_name">Clavier Dr Send</string>
+    <string name="photo_guard_name">Dr Send · Filtre photos</string>
+    <string name="photo_guard_description">Pendant le mode soirée uniquement, Dr Send analyse l\'écran des messageries avec une IA qui tourne sur ton téléphone. S\'il repère une photo intime, il ferme l\'aperçu pour qu\'elle ne parte pas. Aucune image n\'est enregistrée ni envoyée.</string>
 </resources>

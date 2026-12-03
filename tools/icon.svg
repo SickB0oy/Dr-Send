@@ -1,22 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#34E0C4"/>
-      <stop offset="1" stop-color="#0E9F8E"/>
-    </linearGradient>
-  </defs>
-  <rect width="108" height="108" fill="url(#bg)"/>
-  <!-- sourcil gauche bas et plat, sourcil droit levé -->
-  <path d="M28.5,44 L50,46.5" stroke="#0F2E2B" stroke-width="4.2" stroke-linecap="round" fill="none"/>
-  <path d="M58,38 Q68.5,29.5 80,36.5" stroke="#0F2E2B" stroke-width="4.2" stroke-linecap="round" fill="none"/>
-  <!-- oeil gauche -->
-  <ellipse cx="39.5" cy="60" rx="11" ry="12" fill="#FFFFFF" stroke="#0F2E2B" stroke-width="2.2"/>
-  <circle cx="44.2" cy="62" r="5.6" fill="#0F2E2B"/>
-  <circle cx="46" cy="60.2" r="1.6" fill="#FFFFFF"/>
-  <!-- paupière lourde -->
-  <path d="M28.54,58 A11,12 0 0,1 50.46,58 Z" fill="#0B7F72" stroke="#0F2E2B" stroke-width="2.2" stroke-linejoin="round"/>
-  <!-- oeil droit grand ouvert -->
-  <ellipse cx="68.5" cy="58" rx="11.5" ry="13.5" fill="#FFFFFF" stroke="#0F2E2B" stroke-width="2.2"/>
-  <circle cx="73.5" cy="60" r="5.8" fill="#0F2E2B"/>
-  <circle cx="75.4" cy="58.1" r="1.7" fill="#FFFFFF"/>
+  <rect width="108" height="108" fill="#FFFFFF"/>
+  <!-- oeil gauche : paupière lourde -->
+  <ellipse cx="38.5" cy="54" rx="12" ry="13" fill="#FFFFFF" stroke="#000000" stroke-width="3.2"/>
+  <circle cx="44" cy="57" r="6" fill="#000000"/>
+  <path d="M26.5,52 A12,13 0 0,1 50.5,52 Z" fill="#000000" stroke="#000000" stroke-width="3.2" stroke-linejoin="round"/>
+  <!-- oeil droit : grand ouvert, regard en coin -->
+  <ellipse cx="69.5" cy="52" rx="12.5" ry="15" fill="#FFFFFF" stroke="#000000" stroke-width="3.2"/>
+  <circle cx="75.5" cy="55" r="6.3" fill="#000000"/>
 </svg>

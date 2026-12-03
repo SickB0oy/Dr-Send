@@ -1,0 +1,10 @@
+Modèle de détection de nudité utilisé par Dr Send (nsfw.tflite)
+
+- Modèle d'origine : Yahoo open_nsfw — https://github.com/yahoo/open_nsfw
+  Copyright 2016, Yahoo Inc. Licence BSD (voir le dépôt d'origine).
+- Conversion TensorFlow Lite : devzwy/open_nsfw_android — https://github.com/devzwy/open_nsfw_android
+  (licence Apache 2.0), commit a1b49e0cf4d28c2f67bf60a87005a7c220cde487, fichier data/nsfw.tflite.
+
+Entrée : 1×224×224×3 float, ordre BGR, moyenne VGG soustraite (103.939, 116.779, 123.68).
+Sortie : 1×2 float [sûr, nsfw].
+L'analyse se fait entièrement sur le téléphone. Aucune image n'est envoyée.

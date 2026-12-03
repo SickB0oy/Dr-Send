@@ -16,6 +16,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
                     tick = tick,
                     keyboardEnabled = isKeyboardEnabled(),
                     keyboardSelected = isKeyboardSelected(),
+                    photoGuardOn = isPhotoGuardEnabled(),
                     onChanged = { refresh.intValue++ },
                     onCheckUpdate = { checkForUpdate(manual = true) },
                 )
@@ -138,6 +140,10 @@ class MainActivity : ComponentActivity() {
     private fun isKeyboardEnabled(): Boolean =
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
             .enabledInputMethodList.any { it.packageName == packageName }
+
+    private fun isPhotoGuardEnabled(): Boolean =
+        Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            ?.contains("$packageName/") == true
 
     private fun isKeyboardSelected(): Boolean =
         Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
@@ -191,6 +197,7 @@ fun DrSendScreen(
     tick: Int,
     keyboardEnabled: Boolean,
     keyboardSelected: Boolean,
+    photoGuardOn: Boolean,
     onChanged: () -> Unit,
     onCheckUpdate: () -> Unit,
 ) {
@@ -237,8 +244,9 @@ fun DrSendScreen(
                 )
             }
 
-            if (!keyboardEnabled || !keyboardSelected) {
-                item { SetupCard(keyboardEnabled, keyboardSelected) }
+            val photosWanted = "photos" in enabledFilters
+            if (!keyboardEnabled || !keyboardSelected || (photosWanted && !photoGuardOn)) {
+                item { SetupCard(keyboardEnabled, keyboardSelected, photoGuardOn, photosWanted) }
             }
 
             item { SectionTitle("Messages mis de côté", held.size) }
@@ -334,7 +342,8 @@ fun AppIcon(size: Dp) {
         Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Brand.iconGradient)
+            .background(Color.White)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
     ) {
         Image(
             painter = painterResource(R.drawable.ic_launcher_foreground),
@@ -441,12 +450,13 @@ private fun SurfaceCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SetupCard(enabled: Boolean, selected: Boolean) {
+private fun SetupCard(enabled: Boolean, selected: Boolean, photoGuardOn: Boolean, photosWanted: Boolean) {
     val ctx = LocalContext.current
     SurfaceCard {
         Text("Installation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "2 étapes pour que le docteur puisse veiller sur toi.",
+            if (photosWanted) "3 étapes pour que le docteur puisse veiller sur toi."
+            else "2 étapes pour que le docteur puisse veiller sur toi.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -457,6 +467,30 @@ private fun SetupCard(enabled: Boolean, selected: Boolean) {
         Spacer(Modifier.height(12.dp))
         SetupStep(2, "Le choisir comme clavier", selected) {
             (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        }
+        if (photosWanted) {
+            Spacer(Modifier.height(12.dp))
+            SetupStep(3, "Autoriser le filtre photos (accessibilité)", photoGuardOn) {
+                ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            if (!photoGuardOn) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Dans Accessibilité › Applis installées › « Dr Send · Filtre photos ». " +
+                        "Si c'est grisé : Infos de l'appli › ⋮ › « Autoriser les paramètres restreints », puis réessaie.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 44.dp),
+                )
+                TextButton(
+                    onClick = {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                        )
+                    },
+                    modifier = Modifier.padding(start = 36.dp),
+                ) { Text("Ouvrir les infos de l'appli") }
+            }
         }
     }
 }
@@ -647,7 +681,9 @@ private fun HeldCard(m: HeldMessage, onCopy: () -> Unit, onDelete: () -> Unit) {
                 Text("Supprimer")
             }
             Spacer(Modifier.width(8.dp))
-            FilledTonalButton(onClick = onCopy) { Text("Copier") }
+            if (!m.text.startsWith(PhotoGuardService.PHOTO_MARKER)) {
+                FilledTonalButton(onClick = onCopy) { Text("Copier") }
+            }
         }
     }
 }
@@ -738,13 +774,6 @@ private fun Footer(lastCheck: Long, onCheckUpdate: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "by Pierre, Marie, Clément",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
             "🔒 Tout reste sur ton téléphone. Aucun message ne quitte l'appareil.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -830,13 +859,7 @@ private fun UpdateDialog(update: Updater.Update, onInstall: () -> Unit, onDismis
         onDismissRequest = onDismiss,
         icon = { AppIcon(48.dp) },
         title = { Text("Dr Send ${update.versionName} est dispo") },
-        text = {
-            Column {
-                Text(update.notes.ifBlank { "Une nouvelle version est disponible." })
-                Spacer(Modifier.height(10.dp))
-                Text("by Pierre, Marie, Clément", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
+        text = { Text(update.notes.ifBlank { "Une nouvelle version est disponible." }) },
         confirmButton = { Button(onClick = onInstall) { Text("Installer") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Plus tard") } },
     )

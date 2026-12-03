@@ -575,7 +575,16 @@ class DrSendKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     private fun currentPackage(): String = currentInputEditorInfo?.packageName ?: ""
 
-    private fun guarded(): Boolean = prefs.partyActive && currentPackage() in Prefs.WATCHED_APPS
+    private fun guarded(): Boolean {
+        if (!prefs.partyActive || isPasswordField()) return false
+        val pkg = currentPackage()
+        if (pkg.isEmpty() || pkg == packageName) return false
+        return pkg in Prefs.WATCHED_APPS || "allapps" in prefs.enabledFilters
+    }
+
+    private fun appLabel(pkg: String): String = Prefs.WATCHED_APPS[pkg] ?: runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
 
     private fun isLocked() = System.currentTimeMillis() < lockedUntil
 
@@ -603,7 +612,7 @@ class DrSendKeyboardService : InputMethodService(), KeyboardView.Listener {
         ic.deleteSurroundingText(before.length, after.length)
         ic.endBatchEdit()
 
-        val app = Prefs.WATCHED_APPS[currentPackage()] ?: currentPackage()
+        val app = appLabel(currentPackage())
         prefs.addHeld(HeldMessage(text, app, System.currentTimeMillis(), reason))
 
         stats.reset()

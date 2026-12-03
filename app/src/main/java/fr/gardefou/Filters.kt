@@ -143,6 +143,7 @@ object Filters {
     )
 
     val patterns = listOf(
+        PatternFilter("allapps", "🌐", "Toutes les applis", "Pas seulement les messageries connues : partout où tu écris (sauf mots de passe)"),
         PatternFilter("photos", "📸", "Photos intimes (IA)", "Une IA sur ton téléphone repère la nudité dans les messageries et ferme l'aperçu d'envoi"),
         PatternFilter("caps", "📢", "MESSAGES EN MAJUSCULES", "Quand tu cries par écrit"),
         PatternFilter("punct", "❗", "Ponctuation excessive", "« Pourquoi ???!!! », « allô ?!?! »"),

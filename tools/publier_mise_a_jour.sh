@@ -5,7 +5,7 @@
 #   ./tools/publier_mise_a_jour.sh <apk> <versionCode> <versionName> <url_de_l_apk> ["notes"]
 # Exemple :
 #   ./tools/publier_mise_a_jour.sh app/build/outputs/apk/release/app-release.apk \
-#       2 0.2 https://monsite.fr/gardefou/GardeFou-0.2.apk "Nouveaux sujets interdits"
+#       2 0.2 https://monsite.fr/gardefou/DrSend-0.2.apk "Nouveaux sujets interdits"
 #
 # Mets ensuite en ligne l'APK et version.json à l'adresse de Updater.UPDATE_URL.
 set -euo pipefail

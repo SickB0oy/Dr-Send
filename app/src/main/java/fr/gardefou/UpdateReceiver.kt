@@ -25,7 +25,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
-                Toast.makeText(ctx, "Garde-Fou est à jour ✅", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, "Dr Send est à jour ✅", Toast.LENGTH_LONG).show()
             }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "erreur inconnue"

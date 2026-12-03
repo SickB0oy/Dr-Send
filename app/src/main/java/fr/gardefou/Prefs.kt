@@ -34,6 +34,17 @@ class Prefs(context: Context) {
     val keywords: List<String>
         get() = keywordsRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
+    fun addKeyword(k: String) {
+        val t = k.trim()
+        if (t.isNotEmpty() && keywords.none { it.equals(t, ignoreCase = true) }) {
+            keywordsRaw = (keywords + t).joinToString("\n")
+        }
+    }
+
+    fun removeKeyword(k: String) {
+        keywordsRaw = keywords.filterNot { it == k }.joinToString("\n")
+    }
+
     fun held(): List<HeldMessage> {
         val arr = JSONArray(sp.getString("held", "[]"))
         return (0 until arr.length()).map {

@@ -60,17 +60,17 @@ jobs:
           ARGS="-PversionCode=${{ steps.v.outputs.code }} -PversionName=${{ steps.v.outputs.name }}"
           if [ "$SIGNED" = "1" ]; then
             gradle assembleRelease $ARGS
-            cp app/build/outputs/apk/release/app-release.apk "GardeFou-${{ steps.v.outputs.name }}.apk"
+            cp app/build/outputs/apk/release/app-release.apk "DrSend-${{ steps.v.outputs.name }}.apk"
           else
             gradle assembleDebug $ARGS
-            cp app/build/outputs/apk/debug/app-debug.apk "GardeFou-${{ steps.v.outputs.name }}-test.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "DrSend-${{ steps.v.outputs.name }}-test.apk"
           fi
 
       - name: Mettre l'APK à disposition
         uses: actions/upload-artifact@v4
         with:
-          name: GardeFou-${{ steps.v.outputs.name }}
-          path: GardeFou-*.apk
+          name: DrSend-${{ steps.v.outputs.name }}
+          path: DrSend-*.apk
 
       - name: Publier la release (tags v… seulement)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -82,9 +82,9 @@ jobs:
             exit 1
           fi
           NAME="${{ steps.v.outputs.name }}"
-          APK="GardeFou-$NAME.apk"
+          APK="DrSend-$NAME.apk"
           URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$APK"
           NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | head -c 500)
           bash tools/publier_mise_a_jour.sh "$APK" "${{ steps.v.outputs.code }}" "$NAME" "$URL" "${NOTES:-Version $NAME}"
           gh release create "$GITHUB_REF_NAME" "$APK" version.json \
-            --title "Garde-Fou $NAME" --generate-notes
+            --title "Dr Send $NAME" --generate-notes

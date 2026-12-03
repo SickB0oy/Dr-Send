@@ -18,7 +18,7 @@ import java.security.MessageDigest
  * {
  *   "versionCode": 2,
  *   "versionName": "0.2",
- *   "apkUrl": "https://…/GardeFou-0.2.apk",
+ *   "apkUrl": "https://…/DrSend-0.2.apk",
  *   "sha256": "…",
  *   "notes": "Ce qui change"
  * }

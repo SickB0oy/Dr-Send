@@ -1,4 +1,4 @@
-# 🛡️ Garde-Fou — prototype Android
+# 🩺 Dr Send
 
 Un clavier qui t'empêche d'envoyer, quand tu as trop bu, des messages que tu n'assumeras pas le lendemain.
 
@@ -21,7 +21,7 @@ Tout reste sur le téléphone. Internet sert uniquement à vérifier les mises �
 - À chaque ouverture, au plus une fois par jour, l'appli lit un fichier `version.json` en ligne. Il y a aussi un bouton « Vérifier maintenant ».
 - S'il existe une version plus récente, elle propose de l'installer. Elle télécharge l'APK, **vérifie son empreinte SHA-256**, puis l'installe.
 - Android refuse toute mise à jour qui n'est pas signée avec la même clé : quelqu'un qui pirate ton serveur ne peut pas pousser une fausse version.
-- La première fois, Android demande d'autoriser Garde-Fou à « installer des applis inconnues ». Sur Android 12 et plus, les mises à jour suivantes peuvent ensuite s'installer sans confirmation.
+- La première fois, Android demande d'autoriser Dr Send à « installer des applis inconnues ». Sur Android 12 et plus, les mises à jour suivantes peuvent ensuite s'installer sans confirmation.
 
 Avec GitHub (voir plus bas), tout est automatique : l'adresse du `version.json` pointe vers la dernière release du dépôt. **Le dépôt doit être public**, sinon le téléphone ne peut pas télécharger les releases.
 
@@ -76,16 +76,21 @@ Le message du tag sert de note de mise à jour dans l'appli.
 
 1. Télécharge l'APK depuis la dernière **Release** du dépôt, sur ton téléphone.
 2. Ouvre-le et autorise l'installation depuis ton navigateur.
-3. Dans l'appli : « Activer Garde-Fou dans les réglages », puis « Choisir Garde-Fou comme clavier ».
+3. Dans l'appli : « Activer Dr Send dans les réglages », puis « Choisir Dr Send comme clavier ».
 
 Ensuite, les nouvelles versions arrivent toutes seules.
 
+## Icône
+
+Le docteur au sourcil levé est dessiné en vectoriel (`res/drawable/ic_launcher_*.xml`). La source modifiable est `tools/icon.svg`.
+
 ## Fichiers
 
-- `GardeKeyboardService.kt` : le clavier AZERTY et la logique de blocage
+- `DrSendKeyboardService.kt` : le clavier AZERTY et la logique de blocage
 - `MessageFilter.kt` : les règles (mots-clés, frappe hésitante, heure)
+- `Theme.kt` : couleurs et thème clair / sombre
 - `Prefs.kt` : stockage local, applis surveillées, mots-clés par défaut
-- `MainActivity.kt` : l'écran de réglages, le mode soirée, le test de sobriété
+- `MainActivity.kt` : l'écran principal en Jetpack Compose (Material 3)
 - `Updater.kt` + `UpdateReceiver.kt` : la mise à jour automatique
 - `tools/publier_mise_a_jour.sh` : génère le `version.json` d'une nouvelle version
 - `.github/workflows/build.yml` : la compilation et la publication sur GitHub

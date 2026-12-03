@@ -8,3 +8,6 @@ local.properties
 *.keystore
 version.json
 GardeFou-*.apk
+
+# Clé de TEST publique (pas secrète) : les APK de test se mettent à jour entre eux
+!app/debug-test.keystore

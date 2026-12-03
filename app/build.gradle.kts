@@ -36,6 +36,13 @@ android {
     }
 
     signingConfigs {
+        // Clé de test fixe : chaque APK de test peut remplacer le précédent sans désinstaller.
+        getByName("debug") {
+            storeFile = file("debug-test.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             if (signingStoreFile != null) {
                 storeFile = file(signingStoreFile)

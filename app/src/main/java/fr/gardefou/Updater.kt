@@ -129,9 +129,13 @@ object Updater {
             connectTimeout = 15_000
             readTimeout = 30_000
             setRequestProperty("Cache-Control", "no-cache")
+            if (responseCode == 404) {
+                disconnect()
+                throw IllegalStateException("aucune version publiée pour l'instant")
+            }
             if (responseCode !in 200..299) {
                 disconnect()
-                throw IllegalStateException("Serveur : HTTP $responseCode")
+                throw IllegalStateException("le serveur répond HTTP $responseCode")
             }
         }
     }
